@@ -78,8 +78,12 @@ async function acquireLock<T>(
 async function executeQuery(
   conn: Connection,
   cypher: string,
-  params?: Record<string, unknown>,
+  allParams?: Record<string, unknown>,
 ) {
+  // Kuzu rejects parameters the statement never references (e.g. LLM-written Cypher without $repo).
+  const params = allParams
+    ? Object.fromEntries(Object.entries(allParams).filter(([key]) => cypher.includes(`$${key}`)))
+    : undefined
   if (params && Object.keys(params).length > 0) {
     const stmt = await conn.prepare(cypher)
 
