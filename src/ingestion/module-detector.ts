@@ -1,41 +1,42 @@
 import { getKuzuClient } from '../graph/client.js'
 
+function moduleOf(filePath: string): string | null {
+  const parts = filePath.split('/')
+  if (parts.length < 2) return null
+  return parts[0] === 'src' && parts.length > 2 ? parts[1] : parts[0]
+}
+
 export async function detectModules(repo: string): Promise<void> {
   const db = getKuzuClient()
 
-  const files = await db.query<{ path: string }>(`
-    MATCH (f:File {repo: $repo})
-    RETURN f.path AS path
+  // One query for every symbol, grouped in memory, then one batched write per module
+  // (instead of a MATCH per file and a MERGE per symbol).
+  const symbols = await db.query<{ fqn: string; file: string }>(`
+    MATCH (s:Symbol {repo: $repo})
+    RETURN s.fqn AS fqn, s.file AS file
   `, { repo })
 
   const modules = new Map<string, string[]>()
-
-  for (const { path: filePath } of files) {
-    const parts = filePath.split('/')
-    if (parts.length > 1) {
-      const moduleName = parts[0] === 'src' && parts.length > 2 ? parts[1] : parts[0]
-      if (!modules.has(moduleName)) modules.set(moduleName, [])
-      modules.get(moduleName)!.push(filePath)
-    }
+  for (const { fqn, file } of symbols) {
+    const name = moduleOf(file)
+    if (!name) continue
+    const list = modules.get(name)
+    if (list) list.push(fqn)
+    else modules.set(name, [fqn])
   }
 
-  for (const [moduleName, filePaths] of modules) {
-    await db.run(`
-      MERGE (m:Module {name: $name, repo: $repo})
-    `, { name: moduleName, repo }).catch(() => {})
-
-    for (const filePath of filePaths) {
-      const symbols = await db.query<{ fqn: string }>(`
-        MATCH (s:Symbol {repo: $repo, file: $file})
-        RETURN s.fqn AS fqn
-      `, { repo, file: filePath })
-
-      for (const { fqn } of symbols) {
-        await db.run(`
-          MATCH (s:Symbol {fqn: $fqn}), (m:Module {name: $name, repo: $repo})
-          MERGE (s)-[:BelongsTo]->(m)
-        `, { fqn, name: moduleName, repo }).catch(() => {})
-      }
+  const CHUNK = 500
+  for (const [name, fqns] of modules) {
+    await db.run(`MERGE (m:Module {name: $name, repo: $repo})`, { name, repo }).catch(() => {})
+    for (let i = 0; i < fqns.length; i += CHUNK) {
+      await db.run(`
+        MATCH (m:Module {name: $name, repo: $repo})
+        UNWIND $fqns AS fqn
+        MATCH (s:Symbol {fqn: fqn})
+        MERGE (s)-[:BelongsTo]->(m)
+      `, { fqns: fqns.slice(i, i + CHUNK), name, repo }).catch(err => {
+        console.warn('[brain] module link failed:', err instanceof Error ? err.message : err)
+      })
     }
   }
 }

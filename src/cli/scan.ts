@@ -5,7 +5,7 @@ import { initKuzu, getKuzuClient } from '../graph/client.js'
 import { initGraphSchema } from '../graph/schema.js'
 import { initSqlite, getDb } from '../memory/db.js'
 import { initMemorySchema } from '../memory/schema.js'
-import { extractSymbolDelta } from '../ingestion/tree-sitter.js'
+import { extractSymbolDelta, loadExistingSymbols } from '../ingestion/tree-sitter.js'
 import { applySymbolDelta } from '../graph/writer.js'
 import { detectModules } from '../ingestion/module-detector.js'
 import { writeTier1Events, type RawEvent } from '../memory/tier1.js'
@@ -81,6 +81,8 @@ export async function scan(cwd: string, argv: string[]): Promise<void> {
   const now = new Date()
   const scanSha = `scan-${now.getTime().toString(36)}`
 
+  const t0 = Date.now()
+  const existing = await loadExistingSymbols(repo.name)
   const deltas = []
   let parsed = 0
   for (const [filePath, language] of fileEntries) {
@@ -93,7 +95,7 @@ export async function scan(cwd: string, argv: string[]): Promise<void> {
       rawUrl: '',
     }
     try {
-      const delta = await extractSymbolDelta(change, language, repo.path)
+      const delta = await extractSymbolDelta(change, language, repo.path, existing)
       deltas.push(delta)
       if (delta.added.length > 0) parsed++
     } catch {
@@ -101,12 +103,13 @@ export async function scan(cwd: string, argv: string[]): Promise<void> {
     }
   }
 
+  const tParsed = Date.now()
   const totalSymbols = deltas.reduce((s, d) => s + d.added.length, 0)
-  if (!quiet) console.info(`[brain/scan] parsed ${parsed} files, ${totalSymbols} symbols`)
+  if (!quiet) console.info(`[brain/scan] parsed ${parsed} files, ${totalSymbols} symbols in ${tParsed - t0}ms`)
   if (!quiet) console.info(`[brain/scan] writing to graph...`)
 
   const result = await applySymbolDelta(repo.name, scanSha, deltas, now)
-  if (!quiet) console.info(`[brain/scan] graph ${result.nodesUpserted}/${result.edgesUpserted}`)
+  if (!quiet) console.info(`[brain/scan] graph ${result.nodesUpserted}/${result.edgesUpserted} in ${result.durationMs}ms`)
 
   const events: RawEvent[] = []
   for (const delta of deltas) {
@@ -127,12 +130,12 @@ export async function scan(cwd: string, argv: string[]): Promise<void> {
   writeChangeEvents(repo.name, scanSha, 'brain-scan', deltas,
     deltas.map(d => ({ path: d.file, additions: d.added.length, deletions: d.removed.length })))
 
-  detectModules(repo.name)
+  await detectModules(repo.name)
 
   if (!quiet) {
     console.info(`[brain/scan] done`)
     console.info(`  files:   ${deltas.length}`)
-    console.info(`  symbols: ${totalSymbols}`)
+    console.info(`  new symbols: ${totalSymbols} (already indexed ones are unchanged)`)
     console.info(`  tier1:   ${events.length} events`)
     console.info(`\nRun 'brain watch' to start the daemon, or 'brain ask' to query.`)
   }

@@ -18,7 +18,14 @@ export async function applySymbolDelta(
   const start = Date.now()
   let nodesUpserted = 0, edgesUpserted = 0, nodesRemoved = 0
 
-  // Pass 1: Upsert Files, Commits, Symbols, and local relationships
+  if (deltas.length > 0) {
+    await db.run(`
+      MERGE (c:Commit {sha: $sha, repo: $repo})
+      ON CREATE SET c.ts = $ts, c.file_count = $fc
+    `, { sha: commitSha, repo: repoName, ts: timestamp, fc: deltas.length })
+  }
+
+  // Pass 1: Upsert Files, Symbols, and local relationships
   for (const delta of deltas) {
     await db.run(`
       MERGE (f:File {path: $path, repo: $repo})
@@ -27,14 +34,10 @@ export async function applySymbolDelta(
     `, { path: delta.file, repo: repoName, lang: delta.language, ts: timestamp })
     nodesUpserted++
 
-    await db.run(`
-      MERGE (c:Commit {sha: $sha, repo: $repo})
-      ON CREATE SET c.ts = $ts, c.file_count = $fc
-    `, { sha: commitSha, repo: repoName, ts: timestamp, fc: deltas.length })
-
     for (const sym of [...delta.added, ...delta.modified]) {
       const fqn = `${repoName}:${delta.file}:${sym.name}`
 
+      // One round-trip per symbol: upsert the node, then its Contains/Touches edges.
       await db.run(`
         MERGE (s:Symbol {fqn: $fqn})
         ON CREATE SET
@@ -46,24 +49,19 @@ export async function applySymbolDelta(
           s.line_start = $ls, s.line_end = $le,
           s.is_exported = $exp, s.decay_score = 1.0,
           s.last_touched = $ts
+        WITH s
+        MATCH (f:File {path: $file, repo: $repo})
+        MERGE (f)-[:Contains]->(s)
+        WITH s
+        MATCH (c:Commit {sha: $sha})
+        MERGE (c)-[:Touches]->(s)
       `, {
         fqn, name: sym.name, kind: sym.kind, file: delta.file,
         ls: sym.lineStart, le: sym.lineEnd, repo: repoName,
-        exp: sym.isExported, ts: timestamp,
+        exp: sym.isExported, ts: timestamp, sha: commitSha,
       })
       nodesUpserted++
-
-      await db.run(`
-        MATCH (f:File {path: $file, repo: $repo}), (s:Symbol {fqn: $fqn})
-        MERGE (f)-[:Contains]->(s)
-      `, { file: delta.file, repo: repoName, fqn })
-      edgesUpserted++
-
-      await db.run(`
-        MATCH (c:Commit {sha: $sha}), (s:Symbol {fqn: $fqn})
-        MERGE (c)-[:Touches]->(s)
-      `, { sha: commitSha, fqn })
-      edgesUpserted++
+      edgesUpserted += 2
     }
 
     for (const sym of delta.removed) {
