@@ -36,6 +36,9 @@ export async function loadEnv() {
         }
       }
 
+      // Unquoted: strip a whitespace-preceded `# comment`, but keep # inside values (abc#123).
+      else val = val.replace(/(^|\s+)#.*$/, '')
+
       // Preserve # in unquoted values.
       if (key && val && !process.env[key]) {
         process.env[key] = val

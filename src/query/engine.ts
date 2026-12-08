@@ -1,27 +1,24 @@
 import OpenAI from 'openai'
-import { estimateTokens, getGroqApiKey, getGroqModel, hasGroqApiKey, recordGroqRateLimit, reserveGroqRequest, GroqRateLimitError, GroqUnavailableError } from './groq.js'
+import { estimateTokens, getLlmApiKey, getLlmBaseUrl, getLlmModel, hasLlmApiKey, recordLlmRateLimit, reserveLlmRequest, LlmRateLimitError, LlmUnavailableError } from './llm.js'
 
-let _client: OpenAI | null = null
+let _client: { key: string; baseURL: string; client: OpenAI } | null = null
 
 export function getClient(): OpenAI {
-  const apiKey = getGroqApiKey()
-  if (!apiKey) throw new GroqUnavailableError()
-  if (!_client) {
-    _client = new OpenAI({
-      apiKey,
-      baseURL: 'https://api.groq.com/openai/v1',
-      maxRetries: 0,
-    })
+  const apiKey = getLlmApiKey()
+  if (!apiKey) throw new LlmUnavailableError()
+  const baseURL = getLlmBaseUrl()
+  if (!_client || _client.key !== apiKey || _client.baseURL !== baseURL) {
+    _client = { key: apiKey, baseURL, client: new OpenAI({ apiKey, baseURL, maxRetries: 0 }) }
   }
-  return _client
+  return _client.client
 }
 
 export function getModel(): string {
-  return getGroqModel()
+  return getLlmModel()
 }
 
 export function hasLlmAccess(): boolean {
-  return hasGroqApiKey()
+  return hasLlmApiKey()
 }
 
 export interface QueryOptions {
@@ -36,7 +33,7 @@ export async function* streamQuery(
   opts: QueryOptions = {}
 ): AsyncGenerator<string> {
   const maxTokens = opts.maxTokens ?? 700
-  await reserveGroqRequest(estimateTokens(system, user, maxTokens))
+  await reserveLlmRequest(estimateTokens(system, user, maxTokens))
   let stream
   try {
     stream = await getClient().chat.completions.create({
@@ -50,8 +47,8 @@ export async function* streamQuery(
       stream: true,
     })
   } catch (error) {
-    const retryAt = await recordGroqRateLimit(error)
-    if (retryAt) throw new GroqRateLimitError(retryAt)
+    const retryAt = await recordLlmRateLimit(error)
+    if (retryAt) throw new LlmRateLimitError(retryAt)
     throw error
   }
 
@@ -67,7 +64,7 @@ export async function query(
   opts: QueryOptions = {}
 ): Promise<string> {
   const maxTokens = opts.maxTokens ?? 700
-  await reserveGroqRequest(estimateTokens(system, user, maxTokens))
+  await reserveLlmRequest(estimateTokens(system, user, maxTokens))
   let response
   try {
     response = await getClient().chat.completions.create({
@@ -81,8 +78,8 @@ export async function query(
       stream: false,
     })
   } catch (error) {
-    const retryAt = await recordGroqRateLimit(error)
-    if (retryAt) throw new GroqRateLimitError(retryAt)
+    const retryAt = await recordLlmRateLimit(error)
+    if (retryAt) throw new LlmRateLimitError(retryAt)
     throw error
   }
 

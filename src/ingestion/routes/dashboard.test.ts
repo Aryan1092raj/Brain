@@ -12,10 +12,11 @@ import type { Config } from '../../config/schema.js'
 
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'brain-dashboard-test-'))
 let server: import('node:http').Server | undefined
-const originalGroqKey = process.env.GROQ_API_KEY
+const KEY_VARS = ['GROQ_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'NVIDIA_API_KEY', 'NIM_API_KEY', 'XAI_API_KEY', 'GROK_API_KEY']
+const originalKeys = KEY_VARS.map(name => process.env[name])
 
 try {
-  delete process.env.GROQ_API_KEY
+  for (const name of KEY_VARS) delete process.env[name]
   initKuzu(root)
   await initGraphSchema()
   initSqlite(root)
@@ -50,7 +51,7 @@ try {
   const graph = await fetch(`http://127.0.0.1:${port}/api/graph-data?repo=fixture`).then(response => response.json()) as { nodes: unknown[] }
 
   assert.match(html, /Local mode · chat disabled/)
-  assert.ok(graph.nodes.length >= 2, 'local graph should work without a Groq API key')
+  assert.ok(graph.nodes.length >= 2, 'local graph should work without an LLM API key')
   const match = html.match(/function interpolateColor[\s\S]*?\n}\n\n\/\/ === ASK BRAIN ===/)
   assert.ok(match, 'dashboard should emit the color interpolation helper')
   const helperSource = match[0].replace(/\n\n\/\/ === ASK BRAIN ===$/, '')
@@ -62,7 +63,9 @@ try {
   if (server) await new Promise<void>(resolve => server!.close(() => resolve()))
   await closeKuzu()
   closeDb()
-  if (originalGroqKey === undefined) delete process.env.GROQ_API_KEY
-  else process.env.GROQ_API_KEY = originalGroqKey
+  KEY_VARS.forEach((name, i) => {
+    if (originalKeys[i] === undefined) delete process.env[name]
+    else process.env[name] = originalKeys[i]
+  })
   await fs.rm(root, { recursive: true, force: true })
 }

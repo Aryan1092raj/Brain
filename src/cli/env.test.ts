@@ -11,6 +11,8 @@ const keys = [
   'BRAIN_TEST_NORMAL',
   'BRAIN_TEST_HASH',
   'BRAIN_TEST_QUOTED',
+  'BRAIN_TEST_EMPTY',
+  'BRAIN_TEST_INLINE',
 ]
 
 const originalValues = new Map(
@@ -26,6 +28,8 @@ try {
       'BRAIN_TEST_NORMAL=hello',
       'BRAIN_TEST_HASH=abc#123',
       'BRAIN_TEST_QUOTED="hello world" # trailing comment',
+      'BRAIN_TEST_EMPTY=   # https://example.com',
+      'BRAIN_TEST_INLINE=value  # note',
       '',
     ].join('\n'),
   )
@@ -38,6 +42,8 @@ try {
   assert.equal(process.env.BRAIN_TEST_NORMAL, 'hello')
   assert.equal(process.env.BRAIN_TEST_HASH, 'abc#123')
   assert.equal(process.env.BRAIN_TEST_QUOTED, 'hello world')
+  assert.equal(process.env.BRAIN_TEST_EMPTY, undefined)
+  assert.equal(process.env.BRAIN_TEST_INLINE, 'value')
 } finally {
   process.chdir(originalCwd)
 
