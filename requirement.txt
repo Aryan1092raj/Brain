@@ -1,3 +1,0 @@
-Node.js >= 22
-npm: latest
-Git: latest

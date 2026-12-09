@@ -30,7 +30,7 @@ export async function queryCommand(cwd: string, question: string, repo?: string)
     console.log(`[Results]`)
     console.table(result)
   } catch (err) {
-    if (err instanceof Error && 'code' in err && (err as { code?: string }).code === 'GROQ_API_KEY_MISSING') throw err
+    if (err instanceof Error && 'code' in err && (err as { code?: string }).code === 'LLM_API_KEY_MISSING') throw err
     console.error('[Error]', err instanceof Error ? err.message : 'Unknown error')
   }
 }

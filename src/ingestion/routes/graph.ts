@@ -6,7 +6,7 @@ import { getCurrentHotZones } from '../../temporal/hotzone.js'
 import { predictSymbolCoChanges, predictFileCoChanges } from '../../temporal/co-change.js'
 import { query as queryLlm } from '../../query/engine.js'
 import type { Config } from '../../config/schema.js'
-import { hasGroqApiKey } from '../../query/groq.js'
+import { hasLlmApiKey } from '../../query/llm.js'
 
 export function registerGraphRoutes(router: Router, config: Config): void {
   router.get('/graph', async (req: Request, res: Response) => {
@@ -78,12 +78,12 @@ export function registerGraphRoutes(router: Router, config: Config): void {
       ].filter(Boolean).join(' ')
 
       let summary = fallback
-      if (hasGroqApiKey()) {
+      if (hasLlmApiKey()) {
         summary = await queryLlm(
           'You explain code graph nodes for a debugging dashboard. Be concrete. Max 35 words. No markdown.',
           JSON.stringify({ node, connected: neighbors, deadCode: deadCode?.reason ?? null }),
           { temperature: 0.2, maxTokens: 90 },
-        ).catch(() => fallback)
+        ).then(text => text.trim() || fallback).catch(() => fallback)
       }
 
       res.json({ node, edges: incident, connected: neighbors, deadCode, summary })

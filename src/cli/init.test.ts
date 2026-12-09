@@ -15,7 +15,7 @@ try {
 
   const config = JSON.parse(await fs.readFile(path.join(tmpDir, '.brain', 'config.json'), 'utf8')) as { repos: Array<{ name: string; path: string }> }
   assert.equal(config.repos[0]?.path, tmpDir)
-  assert.match(await fs.readFile(path.join(tmpDir, '.brain', 'README.md'), 'utf8'), /GROQ_API_KEY/)
+  assert.match(await fs.readFile(path.join(tmpDir, '.brain', 'README.md'), 'utf8'), /NVIDIA_API_KEY/)
   await fs.access(path.join(tmpDir, '.brain', 'brain.db'))
   await fs.access(path.join(tmpDir, '.brain', 'graph', 'brain.kuzu'))
   const graph = await getGraphOverview(config.repos[0]?.name ?? '')

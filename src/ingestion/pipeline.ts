@@ -1,6 +1,6 @@
 
 import { parseDiff } from './diff-parser.js'
-import { extractSymbolDelta } from './tree-sitter.js'
+import { extractSymbolDelta, loadExistingSymbols } from './tree-sitter.js'
 import { applySymbolDelta } from '../graph/writer.js'
 import { generateAgentsMd } from '../agents/generator.js'
 import { getLanguageForFile } from '../config/loader.js'
@@ -13,7 +13,7 @@ import { writeTier1Events, type RawEvent } from '../memory/tier1.js'
 import { detectModules } from './module-detector.js'
 import { commentOnPR } from '../automation/pr-commenter.js'
 import { reviewCommit } from '../automation/code-reviewer.js'
-import { hasGroqApiKey } from '../query/groq.js'
+import { hasLlmApiKey } from '../query/llm.js'
 import { getValidatedCommitSha } from './commit-sha.js'
 
 export async function processPushEvent(repo: RepoConfig, payload: Record<string, unknown>): Promise<void> {
@@ -57,10 +57,11 @@ export async function processPushEvent(repo: RepoConfig, payload: Record<string,
   const changes = await parseDiff(repo, payload, commitSha)
   console.info(`[brain] ${changes.length} source files changed`)
 
+  const existing = await loadExistingSymbols(repo.name)
   const deltas = await Promise.all(
     changes.map(change => {
       const lang = getLanguageForFile(change.path, repo.languages)
-      return extractSymbolDelta(change, lang, repo.path)
+      return extractSymbolDelta(change, lang, repo.path, existing)
     })
   )
 
@@ -69,7 +70,7 @@ export async function processPushEvent(repo: RepoConfig, payload: Record<string,
      `+${patchResult.nodesUpserted} nodes, +${patchResult.edgesUpserted} edges`)
 
   // Phase 4+: detect modules
-  detectModules(repo.name)
+  await detectModules(repo.name)
 
   // Phase 2: write tier-1 events
   const events: RawEvent[] = []
@@ -123,7 +124,7 @@ export async function processPushEvent(repo: RepoConfig, payload: Record<string,
       )
     }
 
-    if (hasGroqApiKey()) {
+    if (hasLlmApiKey()) {
       const patchContent = changes.map(c => c.patch ?? '').filter(Boolean).join('\n---\n')
       if (patchContent) {
         reviewCommit(repo, commitSha, patchContent).then(result => {

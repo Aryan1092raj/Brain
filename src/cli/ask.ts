@@ -1,6 +1,7 @@
 import { basename } from 'node:path'
 import * as readline from 'node:readline'
 import { buildContext, formatRichContext, buildSystemPrompt } from '../query/context-builder.js'
+import { missingKeyHelp } from '../query/llm.js'
 import { hasLlmAccess, streamQuery } from '../query/engine.js'
 import { initSqlite, getDb } from '../memory/db.js'
 import { initMemorySchema } from '../memory/schema.js'
@@ -58,7 +59,7 @@ async function runQuery(repo: string, question: string, systemPrompt: string): P
 
 export async function ask(cwd: string, argv: string[]): Promise<void> {
   if (!hasLlmAccess()) {
-    throw new Error('Chat is disabled. Set GROQ_API_KEY in this project\'s .env file, restart the command, and try again.')
+    throw new Error(`Chat is disabled. ${missingKeyHelp()}`)
   }
   const { query: queryText, options } = parseArgs(argv)
   const config = await loadConfig(cwd)
@@ -75,7 +76,11 @@ export async function ask(cwd: string, argv: string[]): Promise<void> {
     const loop = () => {
       rl.question('> ', async (input) => {
         if (!input.trim()) return loop()
-        await runQuery(repo, input, systemPrompt)
+        try {
+          await runQuery(repo, input, systemPrompt)
+        } catch (err) {
+          console.error('[brain] ask failed:', err instanceof Error ? err.message : err)
+        }
         loop()
       })
     }

@@ -60,15 +60,35 @@ function getParser(language: string): Parser | undefined {
   return p
 }
 
+export interface ExistingSymbol { name: string; kind: string; line_start: number; line_end: number; is_exported: boolean }
+
+/** One query that returns every known symbol for a repo, grouped by file path. */
+export async function loadExistingSymbols(repo: string): Promise<Map<string, ExistingSymbol[]>> {
+  const rows = await getKuzuClient().query<ExistingSymbol & { path: string }>(
+    `MATCH (f:File {repo: $repo})-[:Contains]->(s:Symbol)
+     RETURN f.path AS path, s.name AS name, s.kind AS kind, s.line_start AS line_start, s.line_end AS line_end, s.is_exported AS is_exported`,
+    { repo },
+  )
+  const byFile = new Map<string, ExistingSymbol[]>()
+  for (const { path, ...sym } of rows) {
+    const list = byFile.get(path)
+    if (list) list.push(sym)
+    else byFile.set(path, [sym])
+  }
+  return byFile
+}
+
 export async function extractSymbolDelta(
   change: FileChange,
   language: string,
   repoPath: string,
+  preloaded?: Map<string, ExistingSymbol[]>,
 ): Promise<SymbolDelta> {
   const filePath = `${repoPath}/${change.path}`
 
   // Helper to retrieve existing symbols from Kuzu
-  const fetchExistingSymbols = async (): Promise<Array<{ name: string; kind: string; line_start: number; line_end: number; is_exported: boolean }>> => {
+  const fetchExistingSymbols = async (): Promise<ExistingSymbol[]> => {
+    if (preloaded) return preloaded.get(change.path) ?? []
     try {
       const db = getKuzuClient()
       const rows = await db.query<{

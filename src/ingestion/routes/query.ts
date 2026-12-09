@@ -1,11 +1,11 @@
 import type { Router, Request, Response } from 'express'
 import { buildContext, formatRichContext } from '../../query/context-builder.js'
 import { streamQuery } from '../../query/engine.js'
-import { getGroqStatus, hasGroqApiKey } from '../../query/groq.js'
+import { getLlmStatus, hasLlmApiKey, missingKeyHelp } from '../../query/llm.js'
 
 export function registerQueryRoute(router: Router): void {
   router.get('/api/llm-status', async (_req: Request, res: Response) => {
-    res.json(await getGroqStatus())
+    res.json(await getLlmStatus())
   })
 
   router.post('/query', async (req: Request, res: Response) => {
@@ -15,11 +15,11 @@ export function registerQueryRoute(router: Router): void {
         res.status(400).json({ error: 'repo and prompt required' })
         return
       }
-      if (!hasGroqApiKey()) {
+      if (!hasLlmApiKey()) {
         res.status(503).json({
-          code: 'GROQ_API_KEY_MISSING',
-          error: 'Chat is disabled until GROQ_API_KEY is configured.',
-          help: 'Add GROQ_API_KEY to the project .env file and restart brain watch.',
+          code: 'LLM_API_KEY_MISSING',
+          error: 'Chat is disabled until an LLM API key is configured.',
+          help: missingKeyHelp(),
         })
         return
       }
@@ -60,7 +60,7 @@ Keep answers concise but informative.`
     } catch (err) {
       console.error('[brain] query error:', err)
       const error = err as { code?: string; message?: string; retryAt?: number }
-      const status = error.code === 'GROQ_RATE_LIMITED' ? 429 : 500
+      const status = error.code === 'LLM_RATE_LIMITED' ? 429 : 500
       if (res.headersSent) {
         res.write(`data: ${JSON.stringify({ error: error.message ?? 'Query failed', code: error.code })}\n\n`)
         res.end()

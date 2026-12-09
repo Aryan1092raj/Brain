@@ -1,5 +1,5 @@
 
-import { Database, Connection } from 'kuzu'
+import { Database, Connection, type PreparedStatement } from 'kuzu'
 import path from 'node:path'
 import fs from 'node:fs'
 
@@ -74,20 +74,37 @@ async function acquireLock<T>(
   return next
 }
 
+const STATEMENT_CACHE = new WeakMap<Connection, Map<string, PreparedStatement>>()
+
 // Prepare and execute a parameterised or regular query.
 async function executeQuery(
   conn: Connection,
   cypher: string,
-  params?: Record<string, unknown>,
+  allParams?: Record<string, unknown>,
 ) {
+  // Kuzu rejects parameters the statement never references (e.g. LLM-written Cypher without $repo).
+  const params = allParams
+    ? Object.fromEntries(Object.entries(allParams).filter(([key]) => new RegExp(`\\$${key}(?![A-Za-z0-9_])`).test(cypher)))
+    : undefined
   if (params && Object.keys(params).length > 0) {
-    const stmt = await conn.prepare(cypher)
-
-    if (!stmt.isSuccess()) {
-      throw new Error(
-        `Failed to prepare Cypher statement: ${stmt.getErrorMessage()}\n` +
-        `Query: ${cypher}`,
-      )
+    // Preparing is the expensive part of a parameterised query; the writer repeats the
+    // same few statements thousands of times, so reuse them per connection.
+    let cache = STATEMENT_CACHE.get(conn)
+    if (!cache) {
+      cache = new Map()
+      STATEMENT_CACHE.set(conn, cache)
+    }
+    let stmt = cache.get(cypher)
+    if (!stmt) {
+      stmt = await conn.prepare(cypher)
+      if (!stmt.isSuccess()) {
+        throw new Error(
+          `Failed to prepare Cypher statement: ${stmt.getErrorMessage()}\n` +
+          `Query: ${cypher}`,
+        )
+      }
+      if (cache.size >= 256) cache.clear()
+      cache.set(cypher, stmt)
     }
 
     return conn.execute(stmt, params as any)

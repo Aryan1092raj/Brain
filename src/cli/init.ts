@@ -8,26 +8,32 @@ import { initSqlite, getDb } from '../memory/db.js'
 import { SQLITE_DDL } from '../memory/schema.js'
 import { scan } from './scan.js'
 
-const GROQ_GUIDE = `# Brain + Groq
+const LLM_GUIDE = `# Brain + LLM chat
 
 Brain works without an API key. Indexing, the graph, status, diff impact, MCP data tools, and the dashboard stay local.
 
-Chat and AI summaries are optional. To enable them:
+Chat and AI summaries are optional. Add ONE key to the project \`.env\` file (never commit it), then restart \`brain watch\`:
 
-1. Create a free key at https://console.groq.com/keys
-2. Add \`GROQ_API_KEY=...\` to the project \`.env\` file (never commit it)
-3. Restart \`brain watch\`
+| Provider | Env var | Default model | Get a key |
+|---|---|---|---|
+| Groq | \`GROQ_API_KEY\` | \`llama-3.1-8b-instant\` | https://console.groq.com/keys |
+| Gemini | \`GEMINI_API_KEY\` | \`gemini-flash-latest\` | https://aistudio.google.com/apikey |
+| NVIDIA NIM | \`NVIDIA_API_KEY\` | \`meta/llama-3.1-8b-instruct\` | https://build.nvidia.com |
+| Grok (xAI) | \`XAI_API_KEY\` | \`grok-4.3\` | https://console.x.ai |
 
-The default model is \`llama-3.1-8b-instant\`, chosen for fast codebase Q&A and the higher free-tier daily quota. Brain keeps one user-level usage ledger at \`~/.config/brain/llm-usage.json\` so multiple project dashboards share the same conservative request/token budget and respect 429 retry windows. Limits are organization-wide, so multiple Groq keys do not create more quota.
+If several keys are set, the first one in the table wins. Force one with \`BRAIN_LLM_PROVIDER=groq|gemini|nvidia|grok\`.
 
-Override the model or conservative local limits only when your Groq console shows different limits:
+Optional overrides:
 
 \`\`\`dotenv
-BRAIN_LLM_MODEL=llama-3.1-8b-instant
-BRAIN_GROQ_RPM=30
-BRAIN_GROQ_TPM=6000
-BRAIN_GROQ_RPD=14400
+BRAIN_LLM_MODEL=
+BRAIN_LLM_BASE_URL=   # e.g. a self-hosted NIM: http://localhost:8000/v1
+BRAIN_LLM_RPM=
+BRAIN_LLM_TPM=
+BRAIN_LLM_RPD=
 \`\`\`
+
+Brain keeps one usage ledger per provider in \`~/.config/brain/\` so multiple project dashboards share the same conservative request/token budget and respect 429 retry windows. Defaults are conservative free-tier guards; raise them if your plan allows more.
 `
 
 export async function init(cwd: string): Promise<void> {
@@ -35,7 +41,7 @@ export async function init(cwd: string): Promise<void> {
 
   await fs.mkdir(path.join(brainDir, 'graph'), { recursive: true })
   await fs.mkdir(path.join(brainDir, 'logs'), { recursive: true })
-  await fs.writeFile(path.join(brainDir, 'README.md'), GROQ_GUIDE, 'utf8')
+  await fs.writeFile(path.join(brainDir, 'README.md'), LLM_GUIDE, 'utf8')
 
   const configPath = getProjectConfigPath(cwd)
   try {

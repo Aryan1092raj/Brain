@@ -3,7 +3,7 @@ import { getDb } from '../../memory/db.js'
 import { getCurrentHotZones } from '../../temporal/hotzone.js'
 import { escapeHtml } from '../helpers.js'
 import type { Config } from '../../config/schema.js'
-import { getGroqStatus, hasGroqApiKey } from '../../query/groq.js'
+import { getLlmStatus, hasLlmApiKey, missingKeyHelp, PROVIDERS } from '../../query/llm.js'
 
 export function registerDashboardRoute(router: Router, config: Config): void {
   router.get('/', async (req: Request, res: Response) => {
@@ -32,8 +32,8 @@ export function registerDashboardRoute(router: Router, config: Config): void {
 
       const safeRepo = escapeHtml(repo)
       const repoJson = JSON.stringify(repo)
-      const groqConfigured = hasGroqApiKey()
-      const groqStatus = await getGroqStatus()
+      const llmConfigured = hasLlmApiKey()
+      const llmStatus = await getLlmStatus()
       const hotzoneRows = hotzones.map(h => `<tr><td>${escapeHtml(h.symbolFqn)}</td><td>${escapeHtml(h.filePath)}</td><td>${h.zScore.toFixed(2)}</td><td>${h.velocity.toFixed(1)}</td></tr>`).join('\n')
       const episodeRows = episodes.map(e => `<li><strong>${escapeHtml(e.date)}</strong><span>${escapeHtml(e.summary.slice(0, 200))}</span></li>`).join('\n')
 
@@ -810,14 +810,14 @@ export function registerDashboardRoute(router: Router, config: Config): void {
   <div class="query-panel">
     <div class="query-header">
       <div class="query-title">Ask your codebase</div>
-      <div class="query-status ${groqConfigured ? 'ready' : 'missing'}">${groqConfigured ? `Groq ready · ${escapeHtml(groqStatus.model)}` : 'Local mode · chat disabled'}</div>
+      <div class="query-status ${llmConfigured ? 'ready' : 'missing'}">${llmConfigured ? `${escapeHtml(PROVIDERS[llmStatus.provider].label)} ready · ${escapeHtml(llmStatus.model)}` : 'Local mode · chat disabled'}</div>
     </div>
     <div class="query-row">
-      <textarea id="query-input" placeholder="Ask about architecture, risky files, recent changes, decay patterns..." ${groqConfigured ? '' : 'disabled'}></textarea>
-      <button class="ask-btn" onclick="askBrain()" ${groqConfigured ? '' : 'disabled'}>Ask Brain</button>
+      <textarea id="query-input" placeholder="Ask about architecture, risky files, recent changes, decay patterns..." ${llmConfigured ? '' : 'disabled'}></textarea>
+      <button class="ask-btn" onclick="askBrain()" ${llmConfigured ? '' : 'disabled'}>Ask Brain</button>
     </div>
-    <p class="query-help">${groqConfigured ? `Local guardrails: ${groqStatus.requestsRemainingMinute} requests and ~${groqStatus.tokensRemainingMinute.toLocaleString()} tokens left this minute.` : 'Indexing and graph tools are fully local. To enable chat, add GROQ_API_KEY to .env, then restart brain watch. See .brain/README.md for the setup and free-tier safeguards.'}</p>
-    <div id="chat-output">${groqConfigured ? 'Ready. Ask anything about your codebase.' : 'Chat is optional. Your local graph is ready to use.'}</div>
+    <p class="query-help">${llmConfigured ? `Local guardrails: ${llmStatus.requestsRemainingMinute} requests and ~${llmStatus.tokensRemainingMinute.toLocaleString()} tokens left this minute.` : `Indexing and graph tools are fully local. ${escapeHtml(missingKeyHelp())} See .brain/README.md.`}</p>
+    <div id="chat-output">${llmConfigured ? 'Ready. Ask anything about your codebase.' : 'Chat is optional. Your local graph is ready to use.'}</div>
   </div>
 
   <!-- Two-column grid: Hot Zones + Episodes -->
@@ -854,7 +854,7 @@ export function registerDashboardRoute(router: Router, config: Config): void {
 <script>
 // === GLOBALS ===
 const REPO = ${repoJson};
-const GROQ_CONFIGURED = ${groqConfigured};
+const LLM_CONFIGURED = ${llmConfigured};
 let graphData = null;
 let selectedNodeId = null;
 let currentRippleSet = null;
@@ -906,7 +906,7 @@ async function askBrain() {
   const input = document.getElementById('query-input');
   const output = document.getElementById('chat-output');
   const q = input.value.trim();
-  if (!q || !GROQ_CONFIGURED) return;
+  if (!q || !LLM_CONFIGURED) return;
   output.style.opacity = '0.5';
   output.textContent = 'Thinking...';
   try {
